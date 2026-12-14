@@ -8,36 +8,45 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
       - name: Install dependencies and build
         shell: pwsh
         run: |
-          npm ci
+          if (Test-Path package-lock.json) {
+            npm ci
+          } elseif (Test-Path package.json) {
+            npm install --no-audit --no-fund
+          }
           if (Test-Path package.json) {
-            $pkg = Get-Content package.json | ConvertFrom-Json
-            if ($pkg.scripts.build) { npm run build }
+            $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+            if ($pkg.scripts -and $pkg.scripts.build) {
+              npm run build
+            }
           }
 
       - name: Stage offline bundle
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path staged\openclaw | Out-Null
-          Copy-Item -Path * -Destination staged\openclaw -Recurse -Force -Exclude staged,.git
+          $dest = Join-Path $env:RUNNER_TEMP "staged\openclaw"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Get-ChildItem -Force | Where-Object { $_.Name -ne ".git" } | Copy-Item -Destination $dest -Recurse -Force
 
       - name: Create ZIP archive
         shell: pwsh
         run: |
-          Compress-Archive -Path staged\openclaw\* -DestinationPath openclaw-windows-offline.zip -Force
+          $stagedRoot = Join-Path $env:RUNNER_TEMP "staged\openclaw\*"
+          $zipPath = Join-Path $env:RUNNER_TEMP "openclaw-windows-offline.zip"
+          Compress-Archive -Path $stagedRoot -DestinationPath $zipPath -Force
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: openclaw-windows-offline
-          path: openclaw-windows-offline.zip
+          path: ${{ runner.temp }}/openclaw-windows-offline.zip
           retention-days: 14
