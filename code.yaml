@@ -1,0 +1,43 @@
+name: Build Offline Windows Bundle
+
+on:
+  workflow_dispatch:
+
+jobs:
+  package-offline:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies and build
+        shell: pwsh
+        run: |
+          npm ci
+          if (Test-Path package.json) {
+            $pkg = Get-Content package.json | ConvertFrom-Json
+            if ($pkg.scripts.build) { npm run build }
+          }
+
+      - name: Stage offline bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path staged\openclaw | Out-Null
+          Copy-Item -Path * -Destination staged\openclaw -Recurse -Force -Exclude staged,.git
+
+      - name: Create ZIP archive
+        shell: pwsh
+        run: |
+          Compress-Archive -Path staged\openclaw\* -DestinationPath openclaw-windows-offline.zip -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openclaw-windows-offline
+          path: openclaw-windows-offline.zip
+          retention-days: 14
